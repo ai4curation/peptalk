@@ -227,11 +227,13 @@ def _check_tasks(tasks: list[str] | None) -> list[str]:
     return tasks
 
 
-def _store(db: Path | None, key: str = DEFAULT_KEY_TEXT) -> Store:
+def _store(ctx: typer.Context, db: Path | None, key: str = DEFAULT_KEY_TEXT) -> Store:
+    """Open the store; it is closed when the command finishes."""
     try:
-        return Store(db or default_db_path(), key=[f.strip() for f in key.split(",") if f.strip()])
+        store = Store(db or default_db_path(), key=[f.strip() for f in key.split(",") if f.strip()])
     except ValueError as e:
         raise typer.BadParameter(str(e)) from e
+    return ctx.with_resource(store)
 
 
 def _provider(name: str | None, model: str, fallback: bool = False, max_tokens: int = 64_000) -> Provider:
@@ -270,6 +272,7 @@ def main(
 
 @app.command()
 def annotate(
+    ctx: typer.Context,
     fasta: FastaArg,
     task: TaskOpt = None,
     model: ModelOpt = DEFAULT_MODEL,
@@ -315,7 +318,7 @@ def annotate(
         _provider(provider, model, fallback, max_tokens),
         model=model,
         effort=effort,
-        store=_store(db, cache_key) if log else None,
+        store=_store(ctx, db, cache_key) if log else None,
         prices=load_prices(prices) if prices else None,
         concurrency=concurrency,
         verify_input=verify_input,
@@ -345,6 +348,7 @@ def _progress(quiet: bool) -> Callable[[Annotation], None] | None:
 
 @app.command()
 def ask(
+    ctx: typer.Context,
     fasta: FastaArg,
     claims: Annotated[
         Path,
@@ -394,7 +398,7 @@ def ask(
         _provider(provider, model),
         model=model,
         effort=effort,
-        store=_store(db),
+        store=_store(ctx, db),
         prices=load_prices(prices) if prices else None,
         verify_input=verify_input,
         reuse=reuse,
@@ -430,12 +434,13 @@ LOG_SQL = (
 
 @app.command("log")
 def show_log(
+    ctx: typer.Context,
     db: DbOpt = None,
     sql: Annotated[str | None, typer.Option(help="Run this SQL on the 'calls' table instead (read-only).")] = None,
     limit: Annotated[int, typer.Option(help="Most recent calls to list.")] = 20,
 ) -> None:
     """List logged calls (TSV), or run a read-only SQL query on the log."""
-    store = _store(db)
+    store = _store(ctx, db)
     cols, rows = store.query(sql) if sql else store.query(LOG_SQL, [limit])
     typer.echo("\t".join(cols))
     for row in rows:
@@ -444,6 +449,7 @@ def show_log(
 
 @app.command("export")
 def export_cmd(
+    ctx: typer.Context,
     db: DbOpt = None,
     output: OutOpt = None,
     parquet: Annotated[
@@ -460,7 +466,7 @@ def export_cmd(
     Records carry the sequence, its MD5 (seq_md5) and the call's uid, so exports from different people
     merge without duplicates. GFF3 holds only located features; contacts and whole-protein calls stay in the records.
     """
-    records = export_records(_store(db), real_only=real_only)
+    records = export_records(_store(ctx, db), real_only=real_only)
     if gff3:
         gff3.write_text(to_gff3(records, seqid=gff_seqid))
         typer.echo(f"GFF3 of {len(records)} records written to {gff3}", err=True)
@@ -478,20 +484,21 @@ def export_cmd(
 
 @app.command("import")
 def import_cmd(
+    ctx: typer.Context,
     files: Annotated[list[Path], typer.Argument(help="JSONL exports to add.")],
     db: DbOpt = None,
 ) -> None:
     """Add exported records to the store, skipping any already present (same call uid)."""
-    store = _store(db)
+    store = _store(ctx, db)
     for f in files:
         added, present = import_jsonl(store, f)
         typer.echo(f"{f}: {added} added, {present} already present", err=True)
 
 
 @app.command("fasta")
-def fasta_cmd(db: DbOpt = None, output: OutOpt = None) -> None:
+def fasta_cmd(ctx: typer.Context, db: DbOpt = None, output: OutOpt = None) -> None:
     """Write each annotated sequence once, named by its MD5, for building a DIAMOND or BLAST database."""
-    text = annotated_fasta(_store(db).records("condition = 'real'"))
+    text = annotated_fasta(_store(ctx, db).records("condition = 'real'"))
     if output:
         output.write_text(text)
     else:
@@ -500,6 +507,7 @@ def fasta_cmd(db: DbOpt = None, output: OutOpt = None) -> None:
 
 @app.command()
 def serve(
+    ctx: typer.Context,
     db: DbOpt = None,
     host: Annotated[
         str, typer.Option(help="Interface to listen on. The API has no authentication of its own.")
@@ -516,7 +524,7 @@ def serve(
         from peptalk.server import create_app
     except ImportError as e:
         raise typer.BadParameter("the API needs FastAPI and uvicorn: pip install 'peptalk-llm[server]'") from e
-    uvicorn.run(create_app(_store(db), max_sync_questions=max_sync), host=host, port=port)
+    uvicorn.run(create_app(_store(ctx, db), max_sync_questions=max_sync), host=host, port=port)
 
 
 @app.command()
@@ -608,6 +616,7 @@ def templates_check(paths: SchemaPathsArg) -> None:
 
 @batch_app.command("submit")
 def batch_submit(
+    ctx: typer.Context,
     fasta: FastaArg,
     manifest: Annotated[Path, typer.Option("--manifest", help="Where to write the batch manifest (JSON).")],
     task: TaskOpt = None,
@@ -639,7 +648,7 @@ def batch_submit(
         _payload(payload),
     )
     if reuse:
-        store = _store(db, cache_key)
+        store = _store(ctx, db, cache_key)
         questions = [q for q in questions if store.lookup(new_annotation(q, p, model, effort, structured)) is None]
     if not questions:
         typer.echo("Every question already has a stored answer; nothing to submit.", err=True)
@@ -664,6 +673,7 @@ def batch_status(manifest: Annotated[Path, typer.Argument(help="Manifest written
 
 @batch_app.command("collect")
 def batch_collect(
+    ctx: typer.Context,
     manifest: Annotated[Path, typer.Argument(help="Manifest written by 'batch submit'.")],
     output: OutOpt = None,
     fmt: FormatOpt = Format.jsonl,
@@ -679,7 +689,7 @@ def batch_collect(
     if not s.done:
         typer.echo(f"Batch {m.batch_id} is {s.state}; collect it once it has finished.", err=True)
         raise typer.Exit(1)
-    annotations = collect(p, m, store=_store(db), prices=load_prices(prices) if prices else None)
+    annotations = collect(p, m, store=_store(ctx, db), prices=load_prices(prices) if prices else None)
     _write(annotations, fmt, output)
     typer.echo(totals_line(annotations), err=True)
 

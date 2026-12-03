@@ -6,7 +6,6 @@ from fastapi.testclient import TestClient
 
 from peptalk.providers.stub import StubProvider
 from peptalk.server import create_app
-from peptalk.store import Store
 
 FASTA = (DATA / "example.fasta").read_text()
 
@@ -17,8 +16,8 @@ def stub():
 
 
 @pytest.fixture
-def client(tmp_path, stub):
-    app = create_app(Store(tmp_path / "s.db"), provider_factory=lambda model, provider: stub, max_sync_questions=6)
+def client(tmp_path, stub, new_store):
+    app = create_app(new_store(tmp_path / "s.db"), provider_factory=lambda model, provider: stub, max_sync_questions=6)
     with TestClient(app) as c:
         yield c
 
@@ -108,12 +107,12 @@ def test_unknown_job(client):
     assert client.get("/jobs/nope").status_code == 404
 
 
-def test_live_job_failure_is_recorded(tmp_path):
+def test_live_job_failure_is_recorded(tmp_path, new_store):
     class Broken(StubProvider):
         def complete(self, prompt, model, effort, schema=None):
             raise RuntimeError("disk full")
 
-    app = create_app(Store(tmp_path / "s.db"), provider_factory=lambda m, p: Broken())
+    app = create_app(new_store(tmp_path / "s.db"), provider_factory=lambda m, p: Broken())
     with TestClient(app) as c:
         job_id = c.post("/jobs", json={"fasta": ">x\nMKTAYIAKQR\n", "model": "stub"}).json()["job_id"]
         for _ in range(100):

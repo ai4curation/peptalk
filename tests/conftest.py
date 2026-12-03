@@ -5,8 +5,23 @@ import pytest
 
 from peptalk.fasta import read_fasta
 from peptalk.schema import Completion, Usage
+from peptalk.store import Store
 
 DATA = Path(__file__).parent / "data"
+
+
+@pytest.fixture
+def new_store():
+    """Open stores with ``new_store(path, ...)``; all are closed when the test ends."""
+    stores: list[Store] = []
+
+    def make(*args, **kwargs) -> Store:
+        stores.append(Store(*args, **kwargs))
+        return stores[-1]
+
+    yield make
+    for store in stores:
+        store.close()
 
 
 @pytest.fixture

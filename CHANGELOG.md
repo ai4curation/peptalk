@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Python 3.14:** tested in CI on 3.11 through 3.14, with matching classifiers; ruff and mypy target 3.11.
+- **The store is closed:** `Store` is a context manager, and every CLI command closes the store it opened.
+  Unclosed SQLite connections warn from Python 3.13 on, and the tests now fail on such a leak.
+
 ## 0.2.0
 
 - **Interchange formats defined in LinkML:** `src/peptalk/datamodel/peptalk.yaml` is the single source of truth

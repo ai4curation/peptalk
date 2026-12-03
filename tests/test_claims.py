@@ -11,7 +11,6 @@ from peptalk.claims import ClaimsError, parse_claims_table, parse_claims_yaml, r
 from peptalk.cli import app
 from peptalk.fasta import read_fasta
 from peptalk.providers import get_provider
-from peptalk.store import Store
 from peptalk.templates import params_table
 
 ROOT = Path(__file__).parent.parent
@@ -89,8 +88,8 @@ def test_extension_decides_the_format(tmp_path):
         read_claims(tmp_path / "c.json")
 
 
-def test_reused_answers_take_the_current_expectation():
-    store = Store(":memory:")
+def test_reused_answers_take_the_current_expectation(new_store):
+    store = new_store(":memory:")
     recs = read_fasta(EXAMPLES / "proteins.fasta")
     claims = read_claims(EXAMPLES / "claims.yaml")[:1]
     Annotator(get_provider("stub"), "stub", store=store).check_claims(recs, claims)

@@ -8,7 +8,6 @@ from peptalk.claims import Claim
 from peptalk.exchange import to_gff3
 from peptalk.fasta import parse_fasta
 from peptalk.providers import get_provider
-from peptalk.store import Store
 
 ECOLI = ">sp|P0A7B8|HSLV_ECOLI Protease HslV OS=Escherichia coli OX=83333\nTTIVSVRRNGHVVIAGDGQATLGNTVMKGNVKK\n"
 ANSWER = json.dumps(
@@ -24,8 +23,8 @@ ANSWER = json.dumps(
 )
 
 
-def test_context_recorded_and_kept_apart_in_cache(scripted):
-    store = Store(":memory:")
+def test_context_recorded_and_kept_apart_in_cache(scripted, new_store):
+    store = new_store(":memory:")
     provider = scripted(lambda p: ANSWER)
     recs = parse_fasta(ECOLI)
     blind = Annotator(provider, "m", store=store, context="blind").annotate(recs, ["features"])[0]
@@ -37,8 +36,8 @@ def test_context_recorded_and_kept_apart_in_cache(scripted):
     assert again.cached and again.uid == organism.uid
 
 
-def test_organism_without_organism_is_blind(scripted):
-    store = Store(":memory:")
+def test_organism_without_organism_is_blind(scripted, new_store):
+    store = new_store(":memory:")
     provider = scripted(lambda p: ANSWER)
     recs = parse_fasta(">contig1 hypothetical\nTTIVSVRRNG\n")
     a = Annotator(provider, "m", store=store, context="organism").annotate(recs, ["features"])[0]
@@ -46,8 +45,8 @@ def test_organism_without_organism_is_blind(scripted):
     assert a.context == "blind" and b.cached and len(provider.prompts) == 1
 
 
-def test_payload_asked_checked_and_keyed(scripted):
-    store = Store(":memory:")
+def test_payload_asked_checked_and_keyed(scripted, new_store):
+    store = new_store(":memory:")
     provider = scripted(lambda p: ANSWER)
     recs = parse_fasta(ECOLI)
     plain = Annotator(provider, "m", store=store).annotate(recs, ["features"])[0]
@@ -58,14 +57,14 @@ def test_payload_asked_checked_and_keyed(scripted):
     assert not ev.passed and "W2 is T2" in ev.detail
 
 
-def test_ask_claims_with_control():
+def test_ask_claims_with_control(new_store):
     p = get_provider("stub")
     recs = parse_fasta(">x\nMKDAKDAKDAKDA\n")
     claims = [
         Claim(id="x", task="ask-catalytic-residue", params={"position": "3", "residue": "D"}),
         Claim(id="x", task="ask-catalytic-residue", params={"position": "4", "residue": "D"}),
     ]
-    out = Annotator(p, "stub", store=Store(":memory:")).check_claims(recs, claims, shuffle_control=True)
+    out = Annotator(p, "stub", store=new_store(":memory:")).check_claims(recs, claims, shuffle_control=True)
     assert [(a.condition, a.params["position"]) for a in out] == [
         ("real", "3"),
         ("shuffled", "3"),
@@ -99,7 +98,7 @@ def test_gff3(scripted):
     assert to_gff3(out, seqid="md5").splitlines()[2].startswith(out[0].seq_md5)
 
 
-def test_old_store_is_migrated(tmp_path):
+def test_old_store_is_migrated(tmp_path, new_store):
     path = tmp_path / "old.db"
     db = sqlite3.connect(path)
     db.execute(
@@ -112,6 +111,6 @@ def test_old_store_is_migrated(tmp_path):
     )
     db.commit()
     db.close()
-    store = Store(path)
+    store = new_store(path)
     cols = [c for (c,) in store.query("SELECT name FROM pragma_table_info('calls')")[1]]
     assert cols[-4:] == ["context", "output", "params", "payload"]
