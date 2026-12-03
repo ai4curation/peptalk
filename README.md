@@ -29,6 +29,8 @@ installing: `uvx --from peptalk-llm peptalk --help`.
 
 The extras are `gemini`, `openai`, `server` (REST API) and `parquet`; `all` is all four.
 
+peptalk needs Python 3.11 or later and is tested on 3.11 through 3.14.
+
 ## Set a key
 
 ```bash

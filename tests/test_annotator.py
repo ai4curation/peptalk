@@ -2,7 +2,6 @@ import json
 
 from peptalk.annotator import Annotator
 from peptalk.providers import ProviderError
-from peptalk.store import Store
 from peptalk.templates import TEMPLATES
 
 
@@ -33,8 +32,8 @@ def test_hidden_input_is_flagged(records, features_reply, scripted):
     assert ann.confidence == "flagged"
 
 
-def test_store_logs_and_reuses(records, features_reply, scripted):
-    store = Store(":memory:")
+def test_store_logs_and_reuses(records, features_reply, scripted, new_store):
+    store = new_store(":memory:")
     provider = scripted(lambda p: features_reply)
     first = Annotator(provider, model="m", effort="high", store=store).annotate(records[:1], ["features"])
     second = Annotator(provider, model="m", effort="high", store=store).annotate(records[:1], ["features"])
@@ -43,16 +42,16 @@ def test_store_logs_and_reuses(records, features_reply, scripted):
     # another effort is another question, unless the key leaves effort out
     Annotator(provider, model="m", effort="low", store=store).annotate(records[:1], ["features"])
     assert len(provider.prompts) == 2
-    loose = Store(":memory:", key=["seq_md5", "task", "prompt_version", "model"])
+    loose = new_store(":memory:", key=["seq_md5", "task", "prompt_version", "model"])
     loose.add_all(store.records())
     (hit,) = Annotator(provider, model="m", effort="max", store=loose).annotate(records[:1], ["features"])
     assert hit.cached and len(provider.prompts) == 2
 
 
-def test_reuse_follows_sequence_not_identifier(records, features_reply, scripted):
+def test_reuse_follows_sequence_not_identifier(records, features_reply, scripted, new_store):
     from peptalk.fasta import SequenceRecord
 
-    store = Store(":memory:")
+    store = new_store(":memory:")
     provider = scripted(lambda p: features_reply)
     Annotator(provider, model="m", store=store).annotate(records[:1], ["features"])
     renamed = SequenceRecord(id="other_name", sequence=records[0].sequence.lower().upper())
@@ -60,8 +59,8 @@ def test_reuse_follows_sequence_not_identifier(records, features_reply, scripted
     assert hit.cached and hit.id == "other_name" and len(provider.prompts) == 1
 
 
-def test_failed_call_is_logged_not_reused(records, scripted):
-    store = Store(":memory:")
+def test_failed_call_is_logged_not_reused(records, scripted, new_store):
+    store = new_store(":memory:")
     provider = scripted(lambda p: ProviderError("RateLimitError: slow down"))
     (ann,) = Annotator(provider, model="m", store=store).annotate(records[:1], ["features"])
     assert ann.error.startswith("RateLimitError") and ann.confidence == "no_answer" and ann.answer is None
