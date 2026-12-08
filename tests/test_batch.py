@@ -1,7 +1,6 @@
 from peptalk.annotator import build_questions
 from peptalk.batch import BatchManifest, collect, submit
 from peptalk.schema import Completion, Usage
-from peptalk.store import Store
 
 
 class FakeBatchProvider:
@@ -29,14 +28,14 @@ class FakeBatchProvider:
         }
 
 
-def test_submit_and_collect(tmp_path, records, features_reply):
+def test_submit_and_collect(tmp_path, records, features_reply, new_store):
     qs = build_questions(records[:1], ["features"], shuffle_control=True)
     p = FakeBatchProvider(features_reply)
     m = submit(p, qs, model="claude-opus-5-5", effort="high")
     assert m.batch_id == "msgbatch_1" and [e.expected_input_tokens for e in m.entries] == [900, 900]
     m.save(tmp_path / "m.json")
     m = BatchManifest.load(tmp_path / "m.json")
-    store = Store(tmp_path / "s.db")
+    store = new_store(tmp_path / "s.db")
     real, shuf = collect(p, m, store=store)
     assert real.batch and real.batch_id == "msgbatch_1" and real.answer["pfam_domains"][0]["accession"] == "PF00005"
     assert real.cost_usd == (900 * 4 + 400 * 20) / 1e6 / 2

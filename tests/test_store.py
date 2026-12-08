@@ -8,8 +8,8 @@ from peptalk.store import Store
 
 
 @pytest.fixture
-def filled(tmp_path, records):
-    store = Store(tmp_path / "a.db")
+def filled(tmp_path, records, new_store):
+    store = new_store(tmp_path / "a.db")
     Annotator(get_provider("stub"), model="stub", store=store).annotate(records, ["features", "active-site"], True)
     return store
 
@@ -29,11 +29,11 @@ def test_logged_record_has_control_check(filled):
     assert any(c.name == "shuffled_control" for c in real.checks)
 
 
-def test_export_import_merges_without_duplicates(tmp_path, filled, records):
+def test_export_import_merges_without_duplicates(tmp_path, filled, records, new_store):
     path = tmp_path / "a.jsonl"
     with path.open("w") as fh:
         write_jsonl(export_records(filled), fh)
-    other = Store(tmp_path / "b.db")
+    other = new_store(tmp_path / "b.db")
     Annotator(get_provider("stub"), model="stub", store=other).annotate(records[:1], ["features"])
     assert import_jsonl(other, path) == (12, 0)
     assert import_jsonl(other, path) == (0, 12)

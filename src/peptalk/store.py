@@ -22,6 +22,7 @@ Rows are keyed by the call's ``uid``, so importing another person's export adds 
 >>> again = ann.annotate([SequenceRecord(id="p1", sequence="MKTAYIAKQR")], ["features"])
 >>> again[0].cached, again[0].uid == first[0].uid, store.count()
 (True, True, 1)
+>>> store.close()
 """
 
 from __future__ import annotations
@@ -32,6 +33,7 @@ import sqlite3
 import threading
 from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
+from typing import Self
 
 from peptalk.schema import Annotation
 
@@ -276,3 +278,9 @@ class Store:
 
     def close(self) -> None:
         self._db.close()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()

@@ -6,7 +6,6 @@ from typer.testing import CliRunner
 
 from peptalk import __version__
 from peptalk.cli import app
-from peptalk.store import Store
 from peptalk.templates import TEMPLATES
 
 runner = CliRunner()
@@ -141,9 +140,9 @@ def test_ask_command(tmp_path, db):
     assert runner.invoke(app, ["ask", FASTA, "--claims", str(bad), "--provider", "stub", "--db", db]).exit_code != 0
 
 
-def test_context_payload_and_gff3_export(tmp_path, db):
+def test_context_payload_and_gff3_export(tmp_path, db, new_store):
     stub("annotate", FASTA, "-t", "features", "-c", "full", "-w", "rationale,confidence", "-q", db=db)
-    rows = Store(db).query("SELECT DISTINCT context, payload FROM calls")[1]
+    rows = new_store(db).query("SELECT DISTINCT context, payload FROM calls")[1]
     assert rows == [("full", "confidence,rationale")]
     gff = tmp_path / "out.gff3"
     run("export", "--db", db, "--gff3", str(gff))
